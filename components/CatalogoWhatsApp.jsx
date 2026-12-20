@@ -1,47 +1,89 @@
 "use client";
 
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect, useRef } from "react";
 import {
-  ShoppingCart,
-  Plus,
-  Minus,
-  Trash2,
-  X,
-  Search,
   SlidersHorizontal,
+  X,
   PackageX,
-  MessageCircle,
+  LayoutGrid,
+  List,
+  ArrowUpDown,
 } from "lucide-react";
-import { LoopMark, StockGauge } from "./RefillLoop";
+import { LoopMark } from "./RefillLoop";
+import HeaderTienda from "./catalogo/HeaderTienda";
+import { MarqueeStrip } from "./catalogo/MagicUI";
+import GuiaCompra from "./catalogo/GuiaCompra";
+import CarruselBanners from "./catalogo/CarruselBanners";
+import SeccionNuevos from "./catalogo/SeccionNuevos";
+import TarjetaProducto from "./catalogo/TarjetaProducto";
+import ModalProducto from "./catalogo/ModalProducto";
+import CarritoDrawer from "./catalogo/CarritoDrawer";
+import FooterTienda from "./catalogo/FooterTienda";
+import BotonWhatsAppFlotante from "./catalogo/BotonWhatsAppFlotante";
+import PanelFiltrosTienda from "./catalogo/PanelFiltrosTienda";
+import AvisoCookies from "./catalogo/AvisoCookies";
 import { useProductosYTasa } from "@/lib/useProductosYTasa";
-import { formatBs, formatFechaTasa } from "@/lib/moneda";
+import { buscarProductos } from "@/lib/busqueda";
+import { formatBs } from "@/lib/moneda";
 import { porMasNuevos } from "@/lib/orden";
-import { esAConsultar, topeCarrito } from "@/lib/existencia";
+import {
+  NIVEL_CASHEA_DEFECTO,
+  STORAGE_KEY_CASHEA,
+} from "@/lib/cashea";
+import { TIENDA, urlWhatsApp } from "@/lib/tienda";
 
-// Número del asesor (configurable por variable de entorno en Vercel).
-const WHATSAPP_NUMERO =
-  process.env.NEXT_PUBLIC_WHATSAPP_NUMERO || "584248922071";
-
-// Acento que rota por los tres colores del aro de Imprimete — nunca relleno,
-// solo un borde de 3px (abajo en chip, a la izquierda en fila de filtro).
-const ACCENTOS = ["#E2057D", "#B58900", "#1D9AD6"];
+const BENEFICIOS_MARQUEE = [
+  "Delivery disponible hasta tu oficina u hogar",
+  "Paga con Cashea: inicial según tu nivel + 3 cuotas sin interés",
+  "Amplia variedad en tóner, tintas y repuestos",
+  "Asesoría inmediata por WhatsApp",
+  "Precios en USD y Bs. a tasa oficial BCV",
+];
 
 export default function CatalogoWhatsApp() {
   const { productos, cargando, error, tasaBcv, tasaFecha, cargarTasa } =
     useProductosYTasa();
 
-  const [carrito, setCarrito] = useState({}); // { codigo: cantidad }
-  const [imgFallo, setImgFallo] = useState({}); // imágenes que no cargaron
+  const catalogoRef = useRef(null);
+
+  const [carrito, setCarrito] = useState({});
+  const [imgFallo, setImgFallo] = useState({});
   const [departamento, setDepartamento] = useState("Todos");
   const [marca, setMarca] = useState("Todas");
-  // "Más nuevos primero" ordena todo por fecha de alta (creado_en, fijada una
-  // sola vez al insertarse — ver db/01_schema.sql); no oculta nada.
-  const [masNuevos, setMasNuevos] = useState(false);
+  // Por defecto mostramos los recién llegados primero
+  const [orden, setOrden] = useState("nuevos"); // nuevos | nombre | precio_asc | precio_desc
+  const [soloDisponibles, setSoloDisponibles] = useState(false);
   const [sinImagen, setSinImagen] = useState(false);
   const [busqueda, setBusqueda] = useState("");
+  const [vista, setVista] = useState("cuadricula"); // cuadricula | lista
   const [carritoAbierto, setCarritoAbierto] = useState(false);
   const [filtrosAbiertos, setFiltrosAbiertos] = useState(false);
+  const [productoActivo, setProductoActivo] = useState(null);
   const [enviando, setEnviando] = useState(false);
+
+  // Cashea: nivel del cliente (1-6) persistido en localStorage
+  const [nivelCashea, setNivelCashea] = useState(NIVEL_CASHEA_DEFECTO);
+  const [menuCasheaAbierto, setMenuCasheaAbierto] = useState(false);
+  const [guiaActiva, setGuiaActiva] = useState(null);
+
+  useEffect(() => {
+    try {
+      const guardado = window.localStorage.getItem(STORAGE_KEY_CASHEA);
+      const num = Number(guardado);
+      if (num >= 1 && num <= 6) setNivelCashea(num);
+    } catch {
+      // Sin acceso a localStorage
+    }
+  }, []);
+
+  const cambiarNivelCashea = (nuevoNivel) => {
+    setNivelCashea(nuevoNivel);
+    try {
+      window.localStorage.setItem(STORAGE_KEY_CASHEA, String(nuevoNivel));
+    } catch {
+      // Ignorar
+    }
+  };
 
   const departamentos = useMemo(
     () => [
@@ -53,38 +95,194 @@ export default function CatalogoWhatsApp() {
     [productos]
   );
 
+  // Todos los departamentos ordenados por popularidad para deslizar en la barra
+  const departamentosDestacados = useMemo(() => {
+    const conteo = new Map();
+    for (const p of productos) {
+      if (!p.departamento) continue;
+      conteo.set(p.departamento, (conteo.get(p.departamento) || 0) + 1);
+    }
+    return Array.from(conteo.entries())
+      .sort((a, b) => {
+        if (a[0] === "COMBOS") return -1;
+        if (b[0] === "COMBOS") return 1;
+        return b[1] - a[1];
+      })
+      .map(([nombre]) => nombre);
+  }, [productos]);
+
   const marcas = useMemo(
     () => [
       "Todas",
-      ...Array.from(new Set(productos.map((p) => p.marca).filter(Boolean))).sort(),
+      ...Array.from(
+        new Set(productos.map((p) => p.marca).filter(Boolean))
+      ).sort(),
     ],
     [productos]
   );
 
-  const productosFiltrados = productos.filter((p) => {
-    const coincideDepto = departamento === "Todos" || p.departamento === departamento;
-    const coincideMarca = marca === "Todas" || p.marca === marca;
-    // tieneImagen null (no se pudo revisar el bucket) no cuenta como sin imagen.
-    const coincideImagen = !sinImagen || p.tieneImagen === false;
-    const objetivo = `${p.nombre || ""} ${p.codigo || ""}`.toLowerCase();
-    const coincideBusq = objetivo.includes(busqueda.toLowerCase());
-    return coincideDepto && coincideMarca && coincideImagen && coincideBusq;
-  });
-  // La API ya los manda por nombre; filter devuelve una copia, así que ordenar no muta productos.
-  if (masNuevos) productosFiltrados.sort(porMasNuevos);
+  const conteoDepartamentos = useMemo(() => {
+    const mapa = {};
+    for (const p of productos) {
+      if (!p.departamento) continue;
+      mapa[p.departamento] = (mapa[p.departamento] || 0) + 1;
+    }
+    return mapa;
+  }, [productos]);
+
+  const conteoMarcas = useMemo(() => {
+    const mapa = {};
+    for (const p of productos) {
+      if (!p.marca) continue;
+      mapa[p.marca] = (mapa[p.marca] || 0) + 1;
+    }
+    return mapa;
+  }, [productos]);
+
+  const productosNuevos = useMemo(() => {
+    if (productos.length === 0) return [];
+    const conStock = productos.filter((p) => (p.existencia ?? 0) > 0);
+    const base = conStock.length > 0 ? conStock : productos;
+    return [...base].sort(porMasNuevos).slice(0, 10);
+  }, [productos]);
+
+  const productosOfertas = useMemo(() => {
+    if (productos.length === 0) return [];
+    const destacados = productos.filter(
+      (p) =>
+        p.departamento === "COMBOS" ||
+        /\b(combo|oferta|kit|promo)\b/i.test(p.nombre || "")
+    );
+    return destacados.slice(0, 10);
+  }, [productos]);
+
+  const codigosNuevos = useMemo(
+    () => new Set(productosNuevos.slice(0, 8).map((p) => p.codigo)),
+    [productosNuevos]
+  );
+
+  const masNuevos = orden === "nuevos";
+
+  const productosFiltrados = useMemo(() => {
+    const q = busqueda.trim();
+    const filtradosPorFaceta = productos.filter((p) => {
+      const coincideDepto =
+        departamento === "Todos" || p.departamento === departamento;
+      const coincideMarca = marca === "Todas" || p.marca === marca;
+      const coincideImagen = !sinImagen || p.tieneImagen === false;
+      const coincideStock =
+        !soloDisponibles ||
+        (p.existencia ?? 0) > 0 ||
+        p.departamento === "COMBOS";
+      return coincideDepto && coincideMarca && coincideImagen && coincideStock;
+    });
+
+    // Si hay búsqueda, buscarProductos tolera tildes, palabras en distinto orden
+    // y siempre devuelve primero los productos con stock disponible.
+    if (q) {
+      const encontrados = buscarProductos(filtradosPorFaceta, q);
+      if (orden === "precio_asc") {
+        return [...encontrados].sort((a, b) => (a.precio || 0) - (b.precio || 0));
+      }
+      if (orden === "precio_desc") {
+        return [...encontrados].sort((a, b) => (b.precio || 0) - (a.precio || 0));
+      }
+      return encontrados;
+    }
+
+    if (orden === "nuevos") {
+      return [...filtradosPorFaceta].sort(porMasNuevos);
+    }
+    if (orden === "precio_asc") {
+      return [...filtradosPorFaceta].sort((a, b) => (a.precio || 0) - (b.precio || 0));
+    }
+    if (orden === "precio_desc") {
+      return [...filtradosPorFaceta].sort((a, b) => (b.precio || 0) - (a.precio || 0));
+    }
+    return filtradosPorFaceta;
+  }, [
+    productos,
+    departamento,
+    marca,
+    sinImagen,
+    soloDisponibles,
+    busqueda,
+    orden,
+  ]);
 
   const filtrosActivos =
     (departamento !== "Todos" ? 1 : 0) +
     (marca !== "Todas" ? 1 : 0) +
-    (masNuevos ? 1 : 0) +
+    (soloDisponibles ? 1 : 0) +
     (sinImagen ? 1 : 0);
 
   const limpiarFiltros = () => {
     setDepartamento("Todos");
     setMarca("Todas");
-    setMasNuevos(false);
+    setOrden("nuevos");
+    setSoloDisponibles(false);
     setSinImagen(false);
+    setGuiaActiva(null);
   };
+
+  const irACatalogo = () => {
+    catalogoRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
+
+  const irInicio = () => {
+    limpiarFiltros();
+    setBusqueda("");
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+
+  const aplicarGuia = ({ necesidad }) => {
+    setMarca("Todas");
+    setSinImagen(false);
+    setSoloDisponibles(false);
+
+    if (necesidad?.departamento) {
+      setDepartamento(necesidad.departamento);
+      setBusqueda("");
+      setOrden("nombre");
+    } else if (necesidad?.termino) {
+      setDepartamento("Todos");
+      setBusqueda(necesidad.termino);
+      setOrden("nombre");
+    } else if (necesidad?.soloNuevos) {
+      setDepartamento("Todos");
+      setBusqueda("");
+      setOrden("nuevos");
+    } else {
+      setDepartamento("Todos");
+      setBusqueda("");
+      setOrden("nombre");
+    }
+
+    setGuiaActiva({ necesidad });
+    setTimeout(irACatalogo, 80);
+  };
+
+  const manejarAccionBanner = (accion) => {
+    if (!accion) return;
+    if (accion.tipo === "catalogo") {
+      irACatalogo();
+    } else if (accion.tipo === "nuevos") {
+      setDepartamento("Todos");
+      setOrden("nuevos");
+      irACatalogo();
+    } else if (accion.tipo === "departamento") {
+      setDepartamento(accion.valor);
+      irACatalogo();
+    } else if (accion.tipo === "cashea") {
+      window.scrollTo({ top: 0, behavior: "smooth" });
+      setMenuCasheaAbierto(true);
+    } else if (accion.tipo === "whatsapp") {
+      window.open(urlWhatsApp(accion.texto || "¡Hola!"), "_blank");
+    }
+  };
+
+  const marcarImgFallo = (codigo) =>
+    setImgFallo((s) => ({ ...s, [codigo]: true }));
 
   const prod = (codigo) => productos.find((p) => p.codigo === codigo);
 
@@ -97,7 +295,10 @@ export default function CatalogoWhatsApp() {
 
   const cambiar = (codigo, delta, existencia) =>
     setCarrito((c) => {
-      const nueva = Math.max(0, Math.min(existencia, (c[codigo] || 0) + delta));
+      const nueva = Math.max(
+        0,
+        Math.min(existencia, (c[codigo] || 0) + delta)
+      );
       const copia = { ...c };
       if (nueva === 0) delete copia[codigo];
       else copia[codigo] = nueva;
@@ -125,16 +326,17 @@ export default function CatalogoWhatsApp() {
   const total = itemsCarrito.reduce((s, it) => s + it.precio * it.cantidad, 0);
   const totalUnidades = itemsCarrito.reduce((s, it) => s + it.cantidad, 0);
 
-  const enviarWhatsApp = async () => {
+  const enviarWhatsApp = async ({
+    incluirCashea = false,
+    casheaInfo = null,
+  } = {}) => {
     if (itemsCarrito.length === 0 || enviando) return;
     setEnviando(true);
 
-    // Último intento de traer la tasa más fresca justo antes de enviar: si
-    // el cliente dejó la pestaña abierta días, no se manda con una tasa
-    // vieja. Corto (2.5s) y a prueba de fallos — si no responde a tiempo o
-    // no hay conexión, se sigue con la última tasa conocida en pantalla.
     let tasaFinal = tasaBcv;
-    const tiempoFuera = new Promise((resolve) => setTimeout(() => resolve(null), 2500));
+    const tiempoFuera = new Promise((resolve) =>
+      setTimeout(() => resolve(null), 2500)
+    );
     const fresca = await Promise.race([cargarTasa(), tiempoFuera]);
     if (fresca?.tasa) tasaFinal = fresca.tasa;
 
@@ -147,336 +349,409 @@ export default function CatalogoWhatsApp() {
     const totalLinea = tasaFinal
       ? `*Total: $${total.toFixed(2)} (${formatBs(total * tasaFinal)})*`
       : `*Total: $${total.toFixed(2)}*`;
+
+    const casheaLinea =
+      incluirCashea && casheaInfo
+        ? `\n💳 *Consulta Cashea (Nivel ${casheaInfo.nivel} · ${casheaInfo.porcentajeInicial}% inicial):* Inicial est. $${casheaInfo.inicialUsd.toFixed(
+            2
+          )} + ${casheaInfo.cuotas} cuotas de $${casheaInfo.cuotaUsd.toFixed(2)}`
+        : "";
+
     const mensaje =
-      `¡Hola! Quiero hacer este pedido:\n\n${lineas.join("\n")}\n\n` +
-      `${totalLinea}\n\nQuedo atento(a). ¡Gracias!`;
-    const url = `https://wa.me/${WHATSAPP_NUMERO}?text=${encodeURIComponent(
-      mensaje
-    )}`;
+      `¡Hola! Quiero hacer este pedido en ${TIENDA.nombre}:\n\n${lineas.join(
+        "\n"
+      )}\n\n${totalLinea}${casheaLinea}\n\nQuedo atento(a) para coordinar pago y entrega/delivery. ¡Gracias!`;
+
     setEnviando(false);
-    window.open(url, "_blank");
+    window.open(urlWhatsApp(mensaje), "_blank");
   };
 
+  const mostrarPortada =
+    !busqueda.trim() && departamento === "Todos" && marca === "Todas";
+
   return (
-    // instrument-grid extendido a todo el sitio (antes solo vivía detrás
-    // del buscador), confirmado por el usuario. El <header> lleva su propia
-    // instrument-grid (no el div interno de la barra) a propósito: al
-    // empezar exactamente en el mismo y=0 que este wrapper, su patrón queda
-    // en fase con el del resto de la página — sin eso, cada uno tiene su
-    // propio origen y se nota una costura/línea doble justo donde termina
-    // el encabezado.
-    <div className="instrument-grid min-h-screen bg-paper text-ink">
-      {/* Encabezado */}
-      <header className="instrument-grid sticky top-0 z-20 border-b border-paper-line bg-paper">
-        <div className="mx-auto flex max-w-6xl items-center gap-4 px-4 py-3">
-          <div className="h-9 shrink-0">
-            <img
-              src="/logo-imprimete-lockup.png"
-              alt="Imprimete C.A. — ¡Economía y calidad en impresión!"
-              className="h-full w-auto object-contain"
+    <div className="min-h-screen bg-[#f6f8fb] text-ink transition-colors dark:bg-[#0b0f19] dark:text-slate-100">
+      <HeaderTienda
+        busqueda={busqueda}
+        setBusqueda={setBusqueda}
+        totalResultados={productosFiltrados.length}
+        departamentosDestacados={departamentosDestacados}
+        departamento={departamento}
+        onSeleccionarDepartamento={(depto) => {
+          setDepartamento(depto);
+          if (depto === "Todos" && orden === "nuevos") setOrden("nombre");
+          if (depto !== "Todos") irACatalogo();
+        }}
+        masNuevos={masNuevos}
+        onToggleNuevos={() => {
+          setOrden((o) => (o === "nuevos" ? "nombre" : "nuevos"));
+          irACatalogo();
+        }}
+        filtrosActivos={filtrosActivos}
+        onAbrirFiltros={() => setFiltrosAbiertos(true)}
+        onAbrirCarrito={() => setCarritoAbierto(true)}
+        totalUnidades={totalUnidades}
+        totalUsd={total}
+        tasaBcv={tasaBcv}
+        tasaFecha={tasaFecha}
+        nivelCashea={nivelCashea}
+        setNivelCashea={cambiarNivelCashea}
+        menuCasheaAbierto={menuCasheaAbierto}
+        setMenuCasheaAbierto={setMenuCasheaAbierto}
+        onIrInicio={irInicio}
+      />
+
+      {/* Marquee suave MagicUI: Delivery, Cashea y beneficios */}
+      <MarqueeStrip items={BENEFICIOS_MARQUEE} />
+
+      {/* Guía interactiva de compra (¿Qué necesitas hoy? + nivel de Cashea) */}
+      <GuiaCompra
+        nivelCashea={nivelCashea}
+        setNivelCashea={cambiarNivelCashea}
+        onAplicarGuia={aplicarGuia}
+        guiaActiva={guiaActiva}
+        onLimpiarGuia={() => {
+          limpiarFiltros();
+          setBusqueda("");
+        }}
+      />
+
+      {/* Portada: ofertas/recién llegados al entrar + banners promocionales */}
+      {mostrarPortada && (
+        <>
+          {!cargando && !error && (
+            <SeccionNuevos
+              productosNuevos={productosNuevos}
+              productosOfertas={productosOfertas}
+              nivelCashea={nivelCashea}
+              imgFallo={imgFallo}
+              onImgFallo={marcarImgFallo}
+              onAbrirDetalle={setProductoActivo}
+              onAgregar={agregar}
+              onVerTodosNuevos={() => {
+                setOrden("nuevos");
+                irACatalogo();
+              }}
+              onVerOfertas={() => {
+                const hayDeptoCombos = departamentos.includes("COMBOS");
+                if (hayDeptoCombos) setDepartamento("COMBOS");
+                else setBusqueda("combo");
+                irACatalogo();
+              }}
             />
-          </div>
+          )}
+          <CarruselBanners onAccion={manejarAccionBanner} />
+        </>
+      )}
 
-          <div className="ml-auto flex items-center gap-2">
-            {/* Filtros — oculto en xl+ porque ahí ya hay panel lateral fijo */}
-            <button
-              onClick={() => setFiltrosAbiertos(true)}
-              aria-label={
-                filtrosActivos > 0
-                  ? `Abrir filtros, ${filtrosActivos} activos`
-                  : "Abrir filtros"
-              }
-              className="relative flex items-center rounded-md border border-paper-line bg-white px-3 py-2 text-sm font-medium text-ink transition hover:border-brand-navy/40 xl:hidden"
-            >
-              <SlidersHorizontal size={16} />
-              {filtrosActivos > 0 && (
-                <span className="absolute -right-1.5 -top-1.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-brand-magentaDeep px-1 text-xs font-bold text-white">
-                  {filtrosActivos}
-                </span>
-              )}
-            </button>
-
-            <button
-              onClick={() => setCarritoAbierto(true)}
-              aria-label={
-                totalUnidades > 0
-                  ? `Abrir carrito, ${totalUnidades} unidades`
-                  : "Abrir carrito"
-              }
-              className="relative flex items-center gap-2 rounded-md border border-paper-line bg-white px-3 py-2 text-sm font-medium text-ink transition hover:border-brand-navy/40"
-            >
-              <ShoppingCart size={16} />
-              {totalUnidades > 0 && (
-                <span className="absolute -right-1.5 -top-1.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-brand-magentaDeep px-1 text-xs font-bold text-white">
-                  {totalUnidades}
-                </span>
-              )}
-            </button>
-          </div>
-        </div>
-
-        {/* Buscador — la acción principal: casi todos ya saben el código
-            o el nombre que buscan. La retícula ya no vive en este div: vive
-            en el <header> completo (ver más abajo), para que su origen
-            coincida con el de la retícula del resto de la página y no se
-            note la costura donde termina la barra. */}
-        <div className="border-t border-paper-line">
-          <div className="mx-auto max-w-6xl px-4 py-3">
-            <div className="relative">
-              <Search
-                size={18}
-                className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-ink-faint"
-              />
-              <input
-                value={busqueda}
-                onChange={(e) => setBusqueda(e.target.value)}
-                placeholder="Buscar por nombre o código…"
-                className="w-full rounded-lg border border-paper-line bg-white py-3 pl-11 pr-4 font-medium text-ink outline-none placeholder:text-ink-faint focus:border-brand-navy"
-              />
-            </div>
-          </div>
-        </div>
-      </header>
-
-      <div className="mx-auto flex max-w-6xl gap-6 px-4 py-6">
-        {/* Filtros — panel lateral fijo en xl+; en pantallas más chicas vive
-            en el cajón que abre el botón "Filtros" del encabezado. */}
-        <aside className="hidden w-52 shrink-0 xl:block">
-          <div className="sticky top-36 overflow-hidden rounded-xl border border-paper-line bg-white p-4 shadow-card">
-            <FiltrosPanel
-              departamentos={departamentos}
-              departamento={departamento}
-              setDepartamento={setDepartamento}
-              marcas={marcas}
-              marca={marca}
-              setMarca={setMarca}
-              masNuevos={masNuevos}
-              setMasNuevos={setMasNuevos}
-              sinImagen={sinImagen}
-              setSinImagen={setSinImagen}
-              filtrosActivos={filtrosActivos}
-              limpiarFiltros={limpiarFiltros}
-            />
-          </div>
+      {/* Catálogo principal */}
+      <div
+        ref={catalogoRef}
+        className="mx-auto flex max-w-7xl scroll-mt-44 items-start gap-6 px-4 pt-6"
+      >
+        <aside className="sticky top-48 hidden max-h-[calc(100vh-13rem)] w-64 shrink-0 overflow-y-auto rounded-2xl border border-slate-200/90 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-[#111827] xl:block">
+          <PanelFiltrosTienda
+            departamentos={departamentos}
+            conteoDepartamentos={conteoDepartamentos}
+            departamento={departamento}
+            setDepartamento={setDepartamento}
+            marcas={marcas}
+            conteoMarcas={conteoMarcas}
+            marca={marca}
+            setMarca={setMarca}
+            masNuevos={masNuevos}
+            setMasNuevos={(v) => setOrden(v ? "nuevos" : "nombre")}
+            soloDisponibles={soloDisponibles}
+            setSoloDisponibles={setSoloDisponibles}
+            sinImagen={sinImagen}
+            setSinImagen={setSinImagen}
+            filtrosActivos={filtrosActivos}
+            limpiarFiltros={limpiarFiltros}
+          />
         </aside>
 
         <main className="min-w-0 flex-1">
-          {/* Estados */}
-          {cargando && (
-            <div className="flex flex-col items-center gap-3 py-20">
-              <LoopMark size={30} spinning />
-              <p className="text-sm text-ink-muted">Cargando catálogo…</p>
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200/90 bg-white px-4 py-3 shadow-sm dark:border-slate-800 dark:bg-[#111827]">
+            <div>
+              <h2 className="text-base font-bold text-ink dark:text-white sm:text-lg">
+                {busqueda.trim()
+                  ? `Resultados para "${busqueda.trim()}"`
+                  : departamento !== "Todos"
+                  ? departamento
+                  : masNuevos
+                  ? "Recién llegados"
+                  : "Catálogo de productos"}
+              </h2>
+              <p className="text-xs text-ink-muted dark:text-slate-400">
+                {cargando
+                  ? "Cargando productos…"
+                  : `${productosFiltrados.length} ${
+                      productosFiltrados.length === 1 ? "producto" : "productos"
+                    }`}
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="relative flex items-center">
+                <ArrowUpDown
+                  size={14}
+                  className="pointer-events-none absolute left-2.5 text-ink-faint dark:text-slate-400"
+                />
+                <select
+                  aria-label="Ordenar productos"
+                  value={orden}
+                  onChange={(e) => setOrden(e.target.value)}
+                  className="rounded-xl border border-slate-200 bg-slate-50 py-1.5 pl-8 pr-3 text-xs font-semibold text-ink transition hover:border-brand-navy/40 focus:border-brand-navy dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:border-brand-cyan"
+                >
+                  <option value="nuevos">Más nuevos primero</option>
+                  <option value="nombre">Nombre (A–Z)</option>
+                  <option value="precio_asc">Precio: menor a mayor</option>
+                  <option value="precio_desc">Precio: mayor a menor</option>
+                </select>
+              </div>
+
+              <div
+                className="flex items-center rounded-xl border border-slate-200 bg-slate-50 p-0.5 dark:border-slate-700 dark:bg-slate-900"
+                role="group"
+                aria-label="Tipo de vista"
+              >
+                <button
+                  type="button"
+                  onClick={() => setVista("cuadricula")}
+                  aria-label="Vista en cuadrícula"
+                  className={`rounded-lg p-1.5 transition ${
+                    vista === "cuadricula"
+                      ? "bg-white text-brand-navy shadow-sm dark:bg-slate-800 dark:text-brand-cyan"
+                      : "text-ink-faint hover:text-ink dark:text-slate-400 dark:hover:text-white"
+                  }`}
+                >
+                  <LayoutGrid size={15} />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setVista("lista")}
+                  aria-label="Vista en lista"
+                  className={`rounded-lg p-1.5 transition ${
+                    vista === "lista"
+                      ? "bg-white text-brand-navy shadow-sm dark:bg-slate-800 dark:text-brand-cyan"
+                      : "text-ink-faint hover:text-ink dark:text-slate-400 dark:hover:text-white"
+                  }`}
+                >
+                  <List size={15} />
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {filtrosActivos > 0 && (
+            <div className="mb-4 flex flex-wrap items-center gap-1.5">
+              {departamento !== "Todos" && (
+                <ChipActivo
+                  etiqueta={`Depto: ${departamento}`}
+                  onQuitar={() => setDepartamento("Todos")}
+                />
+              )}
+              {marca !== "Todas" && (
+                <ChipActivo
+                  etiqueta={`Marca: ${marca}`}
+                  onQuitar={() => setMarca("Todas")}
+                />
+              )}
+              {masNuevos && (
+                <ChipActivo
+                  etiqueta="Más nuevos primero"
+                  onQuitar={() => setOrden("nombre")}
+                />
+              )}
+              {soloDisponibles && (
+                <ChipActivo
+                  etiqueta="Solo disponibles"
+                  onQuitar={() => setSoloDisponibles(false)}
+                />
+              )}
+              {sinImagen && (
+                <ChipActivo
+                  etiqueta="Sin imagen"
+                  onQuitar={() => setSinImagen(false)}
+                />
+              )}
+              <button
+                type="button"
+                onClick={limpiarFiltros}
+                className="ml-1 text-xs font-semibold text-brand-magentaDeep hover:underline dark:text-pink-400"
+              >
+                Limpiar todo
+              </button>
             </div>
           )}
-          {error && !cargando && (
-            <p className="py-16 text-center text-sm text-brand-magentaDeep">{error}</p>
+
+          {cargando && (
+            <div className="flex flex-col items-center gap-3 py-24">
+              <LoopMark size={34} spinning />
+              <p className="text-sm font-medium text-ink-muted dark:text-slate-400">
+                Cargando productos de Imprimete…
+              </p>
+            </div>
           )}
 
-          {/* Grid de productos — tarjetas más compactas: 2 columnas en el
-              celular, creciendo hasta 5 en pantallas anchas, para que entren
-              más productos por vista. La fila de precio/existencia usa
-              flex-wrap: en la tarjeta más angosta (2 columnas en un celular
-              chico) el estado pasa a su propia línea en vez de recortarse. */}
-          {!cargando && !error && (
-            <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 sm:gap-4 lg:grid-cols-4">
-              {productosFiltrados.map((p) => {
-                const enCarrito = carrito[p.codigo] || 0;
-                const consultar = esAConsultar(p);
-                const agotado = !consultar && p.existencia <= 0;
-                const tope = topeCarrito(p);
-                return (
-                  <div
-                    key={p.codigo}
-                    className="flex flex-col overflow-hidden rounded-xl border border-paper-line bg-white shadow-card"
-                  >
-                    {/* Imagen desde Supabase Storage, con respaldo al placeholder.
-                        Proporción más baja en celular (3/2) que en pantallas
-                        mayores (4/3): es lo que más recorta la altura total
-                        de la tarjeta sin achicar el texto hasta ilegible. */}
-                    <div className="instrument-grid relative flex aspect-[16/9] items-center justify-center bg-paper-dim px-2 text-center text-xs font-medium uppercase tracking-wide text-ink-faint sm:aspect-[4/3]">
-                      <span>{p.marca || "Producto"}</span>
-                      {p.imagen && !imgFallo[p.codigo] && (
-                        <img
-                          src={p.imagen}
-                          alt={p.nombre}
-                          loading="lazy"
-                          className="absolute inset-0 h-full w-full object-cover"
-                          onError={() =>
-                            setImgFallo((s) => ({ ...s, [p.codigo]: true }))
-                          }
-                        />
-                      )}
-                    </div>
+          {error && !cargando && (
+            <div className="rounded-2xl border border-brand-magenta/20 bg-white p-8 text-center dark:bg-[#111827]">
+              <p className="text-sm font-semibold text-brand-magentaDeep dark:text-pink-400">
+                {error}
+              </p>
+            </div>
+          )}
 
-                    <div className="flex flex-1 flex-col p-2.5 sm:p-4">
-                      <p className="tabular font-mono text-[11px] text-ink-faint">
-                        {p.codigo}
-                      </p>
-                      <h3 className="mt-1 text-sm font-medium leading-snug text-ink sm:text-base">
-                        {p.nombre}
-                      </h3>
-
-                      <div className="mt-1.5 flex flex-wrap items-center justify-between gap-x-2 gap-y-1 sm:mt-2">
-                        <span className="tabular font-mono text-lg font-semibold text-ink sm:text-xl">
-                          ${p.precio.toFixed(2)}
-                        </span>
-                        <div className="flex items-center gap-1.5">
-                          {!consultar && (
-                            <StockGauge existencia={p.existencia} size={24} />
-                          )}
-                          <span
-                            className={`tabular text-xs font-medium ${
-                              agotado ? "text-ink-faint" : "text-ink-muted"
-                            }`}
-                          >
-                            {consultar
-                              ? "A consultar"
-                              : agotado
-                              ? "Agotado"
-                              : `${p.existencia} disp.`}
-                          </span>
-                        </div>
-                      </div>
-
-                      {tasaBcv && (
-                        <p className="tabular font-mono mt-0.5 text-[11px] text-ink-faint">
-                          {formatBs(p.precio * tasaBcv)}
-                        </p>
-                      )}
-
-                      <div className="mt-auto pt-2 sm:pt-3">
-                        {enCarrito === 0 ? (
-                          <button
-                            disabled={agotado}
-                            onClick={() => agregar(p.codigo, tope)}
-                            className="w-full rounded-lg bg-brand-navy py-2 text-sm font-medium text-white transition hover:bg-[#152a63] disabled:cursor-not-allowed disabled:bg-paper-dim disabled:text-ink-faint"
-                          >
-                            Agregar
-                          </button>
-                        ) : (
-                          <div className="flex items-center justify-between rounded-lg bg-paper-dim p-1">
-                            <button
-                              onClick={() =>
-                                cambiar(p.codigo, -1, tope)
-                              }
-                              aria-label="Quitar una unidad"
-                              className="flex h-8 w-8 items-center justify-center rounded-md bg-white text-ink shadow-sm"
-                            >
-                              <Minus size={15} />
-                            </button>
-                            <span className="tabular text-sm font-semibold">
-                              {enCarrito}
-                            </span>
-                            <button
-                              onClick={() => cambiar(p.codigo, 1, tope)}
-                              disabled={enCarrito >= tope}
-                              aria-label="Agregar una unidad"
-                              className="flex h-8 w-8 items-center justify-center rounded-md bg-white text-ink shadow-sm disabled:opacity-40"
-                            >
-                              <Plus size={15} />
-                            </button>
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-                );
-              })}
+          {!cargando && !error && productosFiltrados.length > 0 && (
+            <div
+              key={`${busqueda.trim().toLowerCase()}|${departamento}|${marca}|${orden}|${vista}`}
+              className={
+                vista === "lista"
+                  ? "animate-fade-slide-up flex flex-col gap-3"
+                  : "animate-fade-slide-up grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 lg:grid-cols-4"
+              }
+            >
+              {productosFiltrados.map((p) => (
+                <TarjetaProducto
+                  key={p.codigo}
+                  producto={p}
+                  vista={vista}
+                  enCarrito={carrito[p.codigo] || 0}
+                  tasaBcv={tasaBcv}
+                  nivelCashea={nivelCashea}
+                  imgFallo={Boolean(imgFallo[p.codigo])}
+                  onImgFallo={() => marcarImgFallo(p.codigo)}
+                  onAbrirDetalle={setProductoActivo}
+                  onAgregar={agregar}
+                  onCambiar={cambiar}
+                  esNuevo={codigosNuevos.has(p.codigo)}
+                />
+              ))}
             </div>
           )}
 
           {!cargando && !error && productosFiltrados.length === 0 && (
-            <div className="flex flex-col items-center gap-3 py-20 text-center">
-              <PackageX size={28} className="text-ink-faint" />
-              <p className="text-sm text-ink-muted">
-                No hay productos que coincidan con tu búsqueda.
+            <div className="flex flex-col items-center gap-3 rounded-2xl border border-slate-200/80 bg-white py-20 text-center dark:border-slate-800 dark:bg-[#111827]">
+              <PackageX size={32} className="text-ink-faint dark:text-slate-500" />
+              <p className="text-sm font-semibold text-ink dark:text-white">
+                No encontramos productos con esos filtros
               </p>
+              <p className="max-w-sm text-xs text-ink-muted dark:text-slate-400">
+                Prueba con otro término de búsqueda o limpia los filtros activos.
+              </p>
+              {(filtrosActivos > 0 || busqueda) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    limpiarFiltros();
+                    setBusqueda("");
+                  }}
+                  className="mt-1 rounded-xl bg-brand-navy px-4 py-2 text-xs font-bold text-white transition hover:bg-brand-magenta"
+                >
+                  Ver todos los productos
+                </button>
+              )}
             </div>
           )}
         </main>
       </div>
 
-      {/* Carrito — siempre un botón + cajón, en cualquier ancho, trazando el
-          arco del aro. Antes era un panel fijo en escritorio; ahora se
-          comporta igual que en mobile en todas partes. */}
-      {carritoAbierto && (
-        <div className="fixed inset-0 z-30">
-          <div
-            className="scrim-in absolute inset-0 bg-ink/40"
-            onClick={() => setCarritoAbierto(false)}
-          />
-          <div className="drawer-arc-in absolute right-0 top-0 flex h-full w-[85%] max-w-sm flex-col bg-paper shadow-panel">
-            <div className="flex items-center justify-between bg-brand-navy px-4 py-3">
-              <span className="flex items-center gap-2 font-semibold text-white">
-                <ShoppingCart size={17} />
-                Tu pedido
-              </span>
-              <button
-                onClick={() => setCarritoAbierto(false)}
-                aria-label="Cerrar carrito"
-              >
-                <X size={20} className="text-white/80 hover:text-white" />
-              </button>
-            </div>
-            <div className="flex-1 overflow-y-auto p-4">
-              <CarritoPanel
-                items={itemsCarrito}
-                total={total}
-                tasaBcv={tasaBcv}
-                tasaFecha={tasaFecha}
-                cambiar={cambiar}
-                quitar={quitar}
-                enviarWhatsApp={enviarWhatsApp}
-                enviando={enviando}
-                sinMarco
-              />
-            </div>
-          </div>
-        </div>
-      )}
+      <FooterTienda
+        departamentosDestacados={departamentosDestacados}
+        onSeleccionarDepartamento={(depto) => {
+          setDepartamento(depto);
+          irACatalogo();
+        }}
+      />
 
-      {/* Filtros — cajón que entra por la izquierda, espejo del carrito.
-          Header plano (no reversa navy): esa inversión queda reservada
-          para el momento del pedido. */}
+      <BotonWhatsAppFlotante
+        nivelCashea={nivelCashea}
+        setNivelCashea={cambiarNivelCashea}
+      />
+
+      <AvisoCookies />
+
+      <ModalProducto
+        producto={productoActivo}
+        enCarrito={productoActivo ? carrito[productoActivo.codigo] || 0 : 0}
+        tasaBcv={tasaBcv}
+        tasaFecha={tasaFecha}
+        nivelCashea={nivelCashea}
+        setNivelCashea={cambiarNivelCashea}
+        imgFallo={
+          productoActivo ? Boolean(imgFallo[productoActivo.codigo]) : false
+        }
+        onImgFallo={() =>
+          productoActivo && marcarImgFallo(productoActivo.codigo)
+        }
+        onCerrar={() => setProductoActivo(null)}
+        onAgregar={agregar}
+        onCambiar={cambiar}
+      />
+
+      <CarritoDrawer
+        abierto={carritoAbierto}
+        onCerrar={() => setCarritoAbierto(false)}
+        items={itemsCarrito}
+        total={total}
+        tasaBcv={tasaBcv}
+        tasaFecha={tasaFecha}
+        nivelCashea={nivelCashea}
+        cambiar={cambiar}
+        quitar={quitar}
+        enviarWhatsApp={enviarWhatsApp}
+        enviando={enviando}
+      />
+
       {filtrosAbiertos && (
-        <div className="fixed inset-0 z-30 xl:hidden">
+        <div
+          className="fixed inset-0 z-50 xl:hidden"
+          role="dialog"
+          aria-modal="true"
+        >
           <div
-            className="scrim-in absolute inset-0 bg-ink/40"
+            className="scrim-in absolute inset-0 bg-ink/55 backdrop-blur-[2px]"
             onClick={() => setFiltrosAbiertos(false)}
           />
-          <div className="drawer-arc-in-left absolute left-0 top-0 flex h-full w-[85%] max-w-sm flex-col bg-paper shadow-panel">
-            <div className="flex items-center justify-between border-b border-paper-line px-4 py-3">
-              <span className="flex items-center gap-2 font-semibold text-ink">
+          <div className="drawer-arc-in-left absolute left-0 top-0 flex h-full w-[88%] max-w-sm flex-col bg-white shadow-2xl dark:border-r dark:border-slate-800 dark:bg-[#0f1524]">
+            <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4 dark:border-slate-800">
+              <span className="flex items-center gap-2 font-bold text-ink dark:text-white">
                 <SlidersHorizontal size={17} />
                 Filtros
               </span>
               <button
+                type="button"
                 onClick={() => setFiltrosAbiertos(false)}
                 aria-label="Cerrar filtros"
               >
-                <X size={20} className="text-ink-faint hover:text-ink" />
+                <X size={20} className="text-ink-faint hover:text-ink dark:text-slate-400 dark:hover:text-white" />
               </button>
             </div>
-            <div className="flex-1 overflow-y-auto p-4">
-              <FiltrosPanel
+            <div className="flex-1 overflow-y-auto p-5">
+              <PanelFiltrosTienda
                 departamentos={departamentos}
+                conteoDepartamentos={conteoDepartamentos}
                 departamento={departamento}
                 setDepartamento={setDepartamento}
                 marcas={marcas}
+                conteoMarcas={conteoMarcas}
                 marca={marca}
                 setMarca={setMarca}
                 masNuevos={masNuevos}
-                setMasNuevos={setMasNuevos}
+                setMasNuevos={(v) => setOrden(v ? "nuevos" : "nombre")}
+                soloDisponibles={soloDisponibles}
+                setSoloDisponibles={setSoloDisponibles}
                 sinImagen={sinImagen}
                 setSinImagen={setSinImagen}
                 filtrosActivos={filtrosActivos}
                 limpiarFiltros={limpiarFiltros}
               />
             </div>
-            <div className="border-t border-paper-line p-4">
+            <div className="border-t border-slate-200 p-4 dark:border-slate-800">
               <button
+                type="button"
                 onClick={() => setFiltrosAbiertos(false)}
-                className="w-full rounded-lg bg-brand-navy py-3 text-sm font-semibold text-white transition hover:bg-[#152a63]"
+                className="w-full rounded-xl bg-brand-navy py-3 text-sm font-bold text-white transition hover:bg-brand-magenta"
               >
                 Ver {productosFiltrados.length}{" "}
                 {productosFiltrados.length === 1 ? "producto" : "productos"}
@@ -489,246 +764,18 @@ export default function CatalogoWhatsApp() {
   );
 }
 
-function FiltrosPanel({
-  departamentos,
-  departamento,
-  setDepartamento,
-  marcas,
-  marca,
-  setMarca,
-  masNuevos,
-  setMasNuevos,
-  sinImagen,
-  setSinImagen,
-  filtrosActivos,
-  limpiarFiltros,
-}) {
+function ChipActivo({ etiqueta, onQuitar }) {
   return (
-    <div className="flex flex-col gap-5">
-      <div className="flex items-center justify-between">
-        <h2 className="font-mono text-[11px] uppercase tracking-wide text-ink-faint">
-          Filtrar catálogo
-        </h2>
-        {filtrosActivos > 0 && (
-          <button
-            onClick={limpiarFiltros}
-            className="text-xs font-medium text-brand-magentaDeep hover:underline"
-          >
-            Limpiar
-          </button>
-        )}
-      </div>
-      <FiltroToggle
-        titulo="Novedades"
-        etiqueta="Más nuevos primero"
-        activo={masNuevos}
-        onCambiar={setMasNuevos}
-      />
-      <FiltroSeccion
-        titulo="Departamento"
-        etiquetaTodos="Todos los departamentos"
-        opciones={departamentos}
-        valorTodos="Todos"
-        valor={departamento}
-        onCambiar={setDepartamento}
-      />
-      <FiltroSeccion
-        titulo="Marca"
-        etiquetaTodos="Todas las marcas"
-        opciones={marcas}
-        valorTodos="Todas"
-        valor={marca}
-        onCambiar={setMarca}
-      />
-      <FiltroToggle
-        titulo="Imagen"
-        etiqueta="Sin imagen"
-        activo={sinImagen}
-        onCambiar={setSinImagen}
-      />
-    </div>
-  );
-}
-
-// Filtro de un solo interruptor (a diferencia de FiltroSeccion, que es de
-// selección única entre varias opciones) — mismo lenguaje visual: acento del
-// aro como borde izquierdo cuando está activo, nunca relleno.
-function FiltroToggle({ titulo, etiqueta, activo, onCambiar }) {
-  return (
-    <div>
-      <p className="mb-1.5 px-2 text-xs font-medium text-ink-muted">{titulo}</p>
+    <span className="inline-flex items-center gap-1 rounded-full bg-brand-navy/10 px-3 py-1 text-xs font-semibold text-brand-navy dark:bg-brand-cyan/15 dark:text-brand-cyan">
+      {etiqueta}
       <button
-        onClick={() => onCambiar(!activo)}
-        aria-pressed={activo}
-        style={activo ? { borderLeftColor: ACCENTOS[0] } : undefined}
-        className={`w-full rounded-md border-l-[3px] border-l-transparent px-2 py-1.5 text-left text-sm font-medium transition ${
-          activo
-            ? "bg-paper-dim text-ink"
-            : "text-ink-muted hover:bg-paper-dim/60 hover:text-ink"
-        }`}
+        type="button"
+        onClick={onQuitar}
+        aria-label={`Quitar filtro ${etiqueta}`}
+        className="rounded-full p-0.5 hover:bg-brand-navy/15 dark:hover:bg-brand-cyan/25"
       >
-        {etiqueta}
+        <X size={12} />
       </button>
-    </div>
-  );
-}
-
-// Una sección de filtro de una sola selección — reemplaza la fila de chips
-// horizontal por una lista vertical, más práctica para 20-50 opciones: cada
-// fila lleva el mismo acento rotando de los 3 colores del aro, pero como
-// borde izquierdo en vez de inferior (traduce la línea, nunca un relleno).
-function FiltroSeccion({
-  titulo,
-  etiquetaTodos,
-  opciones,
-  valorTodos,
-  valor,
-  onCambiar,
-}) {
-  if (opciones.length <= 1) return null;
-  return (
-    <div>
-      <p className="mb-1.5 px-2 text-xs font-medium text-ink-muted">{titulo}</p>
-      <div className="flex max-h-64 flex-col gap-0.5 overflow-y-auto">
-        {opciones.map((o, i) => {
-          const activo = valor === o;
-          const accento = ACCENTOS[i % ACCENTOS.length];
-          return (
-            <button
-              key={o}
-              onClick={() => onCambiar(o)}
-              style={activo ? { borderLeftColor: accento } : undefined}
-              className={`rounded-md border-l-[3px] border-l-transparent px-2 py-1.5 text-left text-sm font-medium transition ${
-                activo
-                  ? "bg-paper-dim text-ink"
-                  : "text-ink-muted hover:bg-paper-dim/60 hover:text-ink"
-              }`}
-            >
-              {o === valorTodos ? etiquetaTodos : o}
-            </button>
-          );
-        })}
-      </div>
-    </div>
-  );
-}
-
-function CarritoPanel({
-  items,
-  total,
-  tasaBcv,
-  tasaFecha,
-  cambiar,
-  quitar,
-  enviarWhatsApp,
-  enviando,
-  sinMarco,
-}) {
-  const fechaCorta = formatFechaTasa(tasaFecha);
-  return (
-    <div
-      className={
-        sinMarco
-          ? ""
-          : "overflow-hidden rounded-xl border border-paper-line bg-white shadow-card"
-      }
-    >
-      {/* Banda invertida: el tercer recurso de jerarquía del OWN-WORLD
-          (peso / mayúscula / reversa) — reservado para este único momento,
-          el cierre del pedido. En el cajón móvil el header ya la cubre. */}
-      {!sinMarco && (
-        <div className="flex items-center gap-2 bg-brand-navy px-4 py-3 text-white">
-          <ShoppingCart size={17} />
-          <h2 className="font-semibold">Tu pedido</h2>
-        </div>
-      )}
-
-      <div className={sinMarco ? "" : "p-4"}>
-        {items.length === 0 ? (
-          <p className="py-8 text-center text-sm text-ink-muted">
-            Tu carrito está vacío. Agrega productos para armar tu pedido.
-          </p>
-        ) : (
-          <>
-          <div className="space-y-3">
-            {items.map((it) => (
-              <div key={it.codigo} className="flex gap-3">
-                <div className="flex-1">
-                  <p className="text-sm font-medium leading-snug text-ink">
-                    {it.nombre}
-                  </p>
-                  <p className="tabular font-mono text-xs text-ink-faint">
-                    ${it.precio.toFixed(2)} c/u
-                  </p>
-                  <div className="mt-1 flex items-center gap-2">
-                    <button
-                      onClick={() => cambiar(it.codigo, -1, topeCarrito(it))}
-                      aria-label="Quitar una unidad"
-                      className="flex h-6 w-6 items-center justify-center rounded border border-paper-line text-ink-muted hover:border-brand-navy/40"
-                    >
-                      <Minus size={12} />
-                    </button>
-                    <span className="tabular w-5 text-center text-sm">
-                      {it.cantidad}
-                    </span>
-                    <button
-                      onClick={() => cambiar(it.codigo, 1, topeCarrito(it))}
-                      disabled={it.cantidad >= topeCarrito(it)}
-                      aria-label="Agregar una unidad"
-                      className="flex h-6 w-6 items-center justify-center rounded border border-paper-line text-ink-muted hover:border-brand-navy/40 disabled:opacity-40"
-                    >
-                      <Plus size={12} />
-                    </button>
-                    <button
-                      onClick={() => quitar(it.codigo)}
-                      aria-label="Eliminar del carrito"
-                      className="ml-auto text-ink-faint hover:text-brand-magentaDeep"
-                    >
-                      <Trash2 size={14} />
-                    </button>
-                  </div>
-                </div>
-                <span className="tabular font-mono text-sm font-semibold text-ink">
-                  ${(it.precio * it.cantidad).toFixed(2)}
-                </span>
-              </div>
-            ))}
-          </div>
-
-          <div className="mt-4 flex items-center justify-between border-t border-paper-line pt-3">
-            <span className="text-sm text-ink-muted">Total</span>
-            <div className="text-right">
-              <span className="tabular font-mono text-lg font-bold text-ink">
-                ${total.toFixed(2)}
-              </span>
-              {tasaBcv && (
-                <p className="tabular font-mono text-xs text-ink-faint">
-                  {formatBs(total * tasaBcv)}
-                  {fechaCorta && (
-                    <span className="ml-1 font-sans">· tasa BCV {fechaCorta}</span>
-                  )}
-                </p>
-              )}
-            </div>
-          </div>
-
-          <button
-            onClick={enviarWhatsApp}
-            disabled={enviando}
-            className="mt-4 flex w-full items-center justify-center gap-2 rounded-lg bg-whatsapp py-3 text-sm font-semibold text-white transition hover:brightness-95 disabled:cursor-wait disabled:opacity-70"
-          >
-            <MessageCircle size={18} />
-            {enviando ? "Actualizando tasa…" : "Enviar pedido por WhatsApp"}
-          </button>
-            <p className="mt-2 text-center text-[11px] text-ink-faint">
-              Te atenderá un asesor para confirmar y coordinar el pago.
-            </p>
-          </>
-        )}
-        <p className="mt-3 text-center text-[11px] uppercase tracking-wide text-ink-faint">
-          Powered by APOFIS &amp; A2SOFTWAY
-        </p>
-      </div>
-    </div>
+    </span>
   );
 }

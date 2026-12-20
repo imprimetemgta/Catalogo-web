@@ -14,10 +14,26 @@ html {
   color-scheme: light;
 }
 
+html.dark {
+  color-scheme: dark;
+}
+
 body {
   background: #ffffff;
   color: #14161f;
   font-feature-settings: "cv05", "cv11";
+}
+
+html.dark body {
+  background: #0b0f19;
+  color: #f1f5f9;
+}
+
+h1,
+h2,
+h3 {
+  font-family: var(--font-display), var(--font-sans), ui-sans-serif, sans-serif;
+  letter-spacing: -0.02em;
 }
 
 /* Tabular numerals wherever prices, codes and quantities render, so a
@@ -153,4 +169,74 @@ select:focus {
 }
 .scrim-in {
   animation: scrim-in 0.42s ease-out both;
+}
+
+/* Barra horizontal deslizable sin scrollbar visible (categorías y nuevos) */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+/* MagicUI: Marquee infinito suave */
+@keyframes magic-marquee {
+  0% {
+    transform: translateX(0%);
+  }
+  100% {
+    transform: translateX(-50%);
+  }
+}
+.magic-marquee {
+  display: flex;
+  width: max-content;
+  animation: magic-marquee 30s linear infinite;
+}
+.magic-marquee:hover {
+  animation-play-state: paused;
+}
+
+/* Movimiento suave de flotación y respiración para el ícono oficial en el banner */
+@keyframes icono-imprimete-flota {
+  0%,
+  100% {
+    transform: translateY(0px) rotate(0deg);
+  }
+  50% {
+    transform: translateY(-7px) rotate(3deg);
+  }
+}
+.icono-imprimete-flota {
+  animation: icono-imprimete-flota 4.6s ease-in-out infinite;
+}
+
+/* Animaciones limpias y naturales para búsqueda y resultados (sin neón) */
+@keyframes fade-slide-down {
+  from {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.99);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+.animate-fade-slide-down {
+  animation: fade-slide-down 0.18s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@keyframes fade-slide-up {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+.animate-fade-slide-up {
+  animation: fade-slide-up 0.22s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
