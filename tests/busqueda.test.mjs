@@ -1,6 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buscarProductos, puntuarProducto } from "../lib/busqueda.js";
+import {
+  buscarProductos,
+  ordenarConStockPrimero,
+  puntuarProducto,
+} from "../lib/busqueda.js";
 
 const MUESTRA = [
   {
@@ -41,4 +45,18 @@ test("al buscar devuelve primero los productos en stock y al final los agotados"
   assert.equal(res.length, 2);
   assert.equal(res[0].codigo, "01009"); // existencia 4 primero
   assert.equal(res[1].codigo, "01002"); // existencia 0 después
+});
+
+test("ordenarConStockPrimero mantiene los agotados al final incluso ordenando por precio", () => {
+  const conPrecios = [
+    { codigo: "A", precio: 5, existencia: 0 },
+    { codigo: "B", precio: 30, existencia: 3 },
+    { codigo: "C", precio: 10, existencia: 2 },
+    { codigo: "D", precio: 1, existencia: 0 },
+  ];
+  const res = ordenarConStockPrimero(conPrecios, (a, b) => a.precio - b.precio);
+  assert.deepEqual(
+    res.map((p) => p.codigo),
+    ["C", "B", "D", "A"]
+  );
 });

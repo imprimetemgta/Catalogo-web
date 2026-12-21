@@ -4,10 +4,14 @@ import { useState } from "react";
 import {
   Printer,
   Droplets,
+  Palette,
+  Monitor,
+  FileText,
   Package,
   Wrench,
-  Layers,
+  Cable,
   Sparkles,
+  Layers,
   ArrowRight,
   RotateCcw,
   Check,
@@ -19,68 +23,102 @@ import { NIVELES_CASHEA, obtenerNivelCashea } from "@/lib/cashea";
 const NECESIDADES = [
   {
     id: "toner",
-    titulo: "Tóner láser",
-    subtitulo: "Cartuchos y recargas",
+    titulo: "Tóner",
+    subtitulo: "Cartuchos láser",
     icono: Printer,
     acento:
       "border-brand-navy/20 hover:border-brand-navy bg-brand-navy/[0.03] dark:border-slate-700/90 dark:bg-slate-900/70 dark:hover:border-brand-cyan",
     iconoColor: "bg-brand-navy text-white",
-    spotlight: "rgba(33, 59, 134, 0.16)",
     termino: "toner",
   },
   {
     id: "tinta",
     titulo: "Tintas",
-    subtitulo: "Botellas, kits y recarga",
+    subtitulo: "Botellas y cartuchos",
     icono: Droplets,
     acento:
       "border-brand-cyan/30 hover:border-brand-cyan bg-brand-cyan/[0.04] dark:border-slate-700/90 dark:bg-slate-900/70 dark:hover:border-brand-cyan",
     iconoColor: "bg-brand-cyan text-white",
-    spotlight: "rgba(29, 154, 214, 0.18)",
     termino: "tinta",
   },
   {
+    id: "sublimacion",
+    titulo: "Sublimación",
+    subtitulo: "Tazas, insumos y más",
+    icono: Palette,
+    acento:
+      "border-brand-magenta/25 hover:border-brand-magenta bg-brand-magenta/[0.04] dark:border-slate-700/90 dark:bg-slate-900/70 dark:hover:border-brand-magenta",
+    iconoColor: "bg-brand-magenta text-white",
+    departamento: "INSUMOS SUBLIMACION",
+  },
+  {
+    id: "impresoras",
+    titulo: "Impresoras",
+    subtitulo: "Equipos nuevos",
+    icono: Monitor,
+    acento:
+      "border-brand-navy/20 hover:border-brand-navy bg-brand-navy/[0.03] dark:border-slate-700/90 dark:bg-slate-900/70 dark:hover:border-brand-cyan",
+    iconoColor: "bg-brand-navy text-white",
+    departamento: "IMPRESORAS",
+  },
+  {
+    id: "papeleria",
+    titulo: "Papelería",
+    subtitulo: "Oficina y escolar",
+    icono: FileText,
+    acento:
+      "border-brand-amber/30 hover:border-brand-amber bg-brand-yellow/10 dark:border-slate-700/90 dark:bg-slate-900/70 dark:hover:border-brand-yellow",
+    iconoColor: "bg-brand-amber text-white",
+    departamento: "PAPELERIA",
+  },
+  {
     id: "combos",
-    titulo: "Combos y ofertas",
+    titulo: "Combos",
     subtitulo: "Paquetes especiales",
     icono: Package,
     acento:
       "border-brand-magenta/25 hover:border-brand-magenta bg-brand-magenta/[0.04] dark:border-slate-700/90 dark:bg-slate-900/70 dark:hover:border-brand-magenta",
-    iconoColor: "bg-brand-magenta text-white",
-    spotlight: "rgba(226, 5, 125, 0.16)",
+    iconoColor: "bg-brand-magentaDeep text-white",
     departamento: "COMBOS",
   },
   {
     id: "repuestos",
     titulo: "Repuestos",
-    subtitulo: "Partes y mantenimiento",
+    subtitulo: "Partes y servicio",
     icono: Wrench,
     acento:
       "border-brand-amber/30 hover:border-brand-amber bg-brand-yellow/10 dark:border-slate-700/90 dark:bg-slate-900/70 dark:hover:border-brand-yellow",
     iconoColor: "bg-brand-amber text-white",
-    spotlight: "rgba(243, 232, 35, 0.16)",
     departamento: "REPUESTOS IMPRESORAS",
+  },
+  {
+    id: "accesorios",
+    titulo: "Accesorios",
+    subtitulo: "Cables y extras",
+    icono: Cable,
+    acento:
+      "border-brand-cyan/30 hover:border-brand-cyan bg-brand-cyan/[0.04] dark:border-slate-700/90 dark:bg-slate-900/70 dark:hover:border-brand-cyan",
+    iconoColor: "bg-brand-cyan text-white",
+    departamento: "ACCESORIOS IMPRESORAS",
   },
   {
     id: "nuevos",
     titulo: "Recién llegados",
-    subtitulo: "Lo más nuevo en tienda",
+    subtitulo: "Lo último en tienda",
     icono: Sparkles,
     acento:
       "border-brand-magenta/25 hover:border-brand-magenta bg-brand-magenta/[0.04] dark:border-slate-700/90 dark:bg-slate-900/70 dark:hover:border-brand-magenta",
-    iconoColor: "bg-brand-magentaDeep text-white",
-    spotlight: "rgba(226, 5, 125, 0.16)",
+    iconoColor: "bg-brand-magenta text-white",
     soloNuevos: true,
   },
   {
     id: "todo",
     titulo: "Ver todo",
-    subtitulo: "Explorar el catálogo",
+    subtitulo: "Catálogo completo",
     icono: Layers,
     acento:
       "border-slate-200 hover:border-brand-navy bg-white dark:border-slate-700/90 dark:bg-slate-900/70 dark:hover:border-brand-cyan",
     iconoColor: "bg-ink text-white dark:bg-slate-700",
-    spotlight: "rgba(29, 154, 214, 0.14)",
     todos: true,
   },
 ];
@@ -91,6 +129,8 @@ export default function GuiaCompra({
   onAplicarGuia,
   guiaActiva,
   onLimpiarGuia,
+  onRestablecerPreferencias,
+  hayPreferenciasActivas = false,
 }) {
   const [paso, setPaso] = useState(1); // 1: Qué necesitas | 2: Nivel Cashea
   const [necesidadElegida, setNecesidadElegida] = useState(null);
@@ -110,6 +150,13 @@ export default function GuiaCompra({
     });
   };
 
+  const restablecerTodo = () => {
+    setPaso(1);
+    setNecesidadElegida(null);
+    if (onRestablecerPreferencias) onRestablecerPreferencias();
+    else onLimpiarGuia?.();
+  };
+
   if (guiaActiva) {
     return (
       <section className="mx-auto max-w-7xl px-4 pt-4">
@@ -119,7 +166,7 @@ export default function GuiaCompra({
               <Check size={15} />
             </span>
             <span className="font-semibold text-ink dark:text-slate-100">
-              Tu guía activa:{" "}
+              Tu guía:{" "}
               <span className="text-brand-navy dark:text-brand-cyan">
                 {guiaActiva.necesidad?.titulo || "Todo el catálogo"}
               </span>
@@ -132,18 +179,27 @@ export default function GuiaCompra({
             </span>
           </div>
 
-          <button
-            type="button"
-            onClick={() => {
-              setPaso(1);
-              setNecesidadElegida(null);
-              onLimpiarGuia();
-            }}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 px-3 py-1.5 text-xs font-semibold text-ink-muted transition hover:border-brand-navy/40 hover:text-brand-navy dark:border-slate-700 dark:text-slate-300 dark:hover:border-brand-cyan dark:hover:text-brand-cyan"
-          >
-            <RotateCcw size={13} />
-            Cambiar preferencias
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setPaso(1);
+                setNecesidadElegida(null);
+                onLimpiarGuia?.();
+              }}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 px-3 py-1.5 text-xs font-semibold text-ink-muted transition hover:border-brand-navy/40 hover:text-brand-navy dark:border-slate-700 dark:text-slate-300 dark:hover:border-brand-cyan dark:hover:text-brand-cyan"
+            >
+              Cambiar selección
+            </button>
+            <button
+              type="button"
+              onClick={restablecerTodo}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-brand-magenta/10 px-3 py-1.5 text-xs font-bold text-brand-magentaDeep transition hover:bg-brand-magenta hover:text-white dark:bg-brand-magenta/20 dark:text-pink-300 dark:hover:bg-brand-magenta dark:hover:text-white"
+            >
+              <RotateCcw size={13} />
+              Restablecer preferencias
+            </button>
+          </div>
         </div>
       </section>
     );
@@ -181,21 +237,33 @@ export default function GuiaCompra({
               </h2>
             </div>
 
-            {paso === 2 && (
-              <button
-                type="button"
-                onClick={() => setPaso(1)}
-                className="inline-flex items-center gap-1 text-xs font-semibold text-brand-navy hover:underline dark:text-brand-cyan"
-              >
-                <RotateCcw size={13} />
-                Cambiar selección ({necesidadElegida?.titulo})
-              </button>
-            )}
+            <div className="flex flex-wrap items-center gap-2">
+              {paso === 2 && (
+                <button
+                  type="button"
+                  onClick={() => setPaso(1)}
+                  className="inline-flex items-center gap-1 text-xs font-semibold text-brand-navy hover:underline dark:text-brand-cyan"
+                >
+                  <RotateCcw size={13} />
+                  Volver ({necesidadElegida?.titulo})
+                </button>
+              )}
+              {hayPreferenciasActivas && (
+                <button
+                  type="button"
+                  onClick={restablecerTodo}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-brand-magenta/10 px-3 py-1.5 text-xs font-bold text-brand-magentaDeep transition hover:bg-brand-magenta hover:text-white dark:bg-brand-magenta/20 dark:text-pink-300 dark:hover:bg-brand-magenta dark:hover:text-white"
+                >
+                  <RotateCcw size={12} />
+                  Restablecer preferencias
+                </button>
+              )}
+            </div>
           </div>
 
-          {/* PASO 1: ¿Qué necesitas hoy? — compacto en móvil */}
+          {/* PASO 1: ¿Qué necesitas hoy? */}
           {paso === 1 && (
-            <div className="mt-3 grid grid-cols-2 gap-2 sm:mt-4 sm:grid-cols-3 sm:gap-2.5 lg:grid-cols-6">
+            <div className="mt-3 grid grid-cols-2 gap-2 sm:mt-4 sm:grid-cols-3 sm:gap-2.5 md:grid-cols-5">
               {NECESIDADES.map((item) => {
                 const Icono = item.icono;
                 return (
@@ -204,8 +272,7 @@ export default function GuiaCompra({
                     as="button"
                     type="button"
                     onClick={() => elegirNecesidad(item)}
-                    spotlightColor={item.spotlight}
-                    className={`group rounded-xl border p-2.5 text-left transition duration-200 hover:-translate-y-0.5 hover:shadow-md sm:rounded-2xl sm:p-3.5 ${item.acento}`}
+                    className={`group rounded-xl border p-2.5 text-left transition duration-200 hover:-translate-y-0.5 hover:shadow-md sm:rounded-2xl sm:p-3 ${item.acento}`}
                   >
                     <div className="flex items-center gap-2.5 sm:flex-col sm:items-start sm:gap-0">
                       <span
@@ -214,7 +281,7 @@ export default function GuiaCompra({
                         <Icono size={16} />
                       </span>
                       <div className="min-w-0">
-                        <span className="block truncate text-xs font-bold text-ink dark:text-slate-100 sm:mt-2.5 sm:text-sm">
+                        <span className="block truncate text-xs font-bold text-ink dark:text-slate-100 sm:mt-2 sm:text-sm">
                           {item.titulo}
                         </span>
                         <span className="mt-0.5 hidden text-[11px] leading-snug text-ink-muted dark:text-slate-400 sm:block">
@@ -247,7 +314,6 @@ export default function GuiaCompra({
                       as="button"
                       type="button"
                       onClick={() => finalizarConNivel(item.nivel)}
-                      spotlightColor="rgba(243, 232, 35, 0.2)"
                       className={`rounded-xl border p-2.5 text-left transition duration-200 hover:-translate-y-0.5 hover:shadow-md sm:rounded-2xl sm:p-3.5 ${
                         esActual
                           ? "border-[#e6cf00] bg-[#FFE600] text-[#14161f] shadow-sm"
