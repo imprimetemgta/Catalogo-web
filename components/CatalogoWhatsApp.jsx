@@ -8,6 +8,7 @@ import {
   LayoutGrid,
   List,
   ArrowUpDown,
+  RotateCcw,
 } from "lucide-react";
 import { LoopMark } from "./RefillLoop";
 import HeaderTienda from "./catalogo/HeaderTienda";
@@ -23,7 +24,7 @@ import BotonWhatsAppFlotante from "./catalogo/BotonWhatsAppFlotante";
 import PanelFiltrosTienda from "./catalogo/PanelFiltrosTienda";
 import AvisoCookies from "./catalogo/AvisoCookies";
 import { useProductosYTasa } from "@/lib/useProductosYTasa";
-import { buscarProductos } from "@/lib/busqueda";
+import { buscarProductos, ordenarConStockPrimero } from "@/lib/busqueda";
 import { formatBs } from "@/lib/moneda";
 import { porMasNuevos } from "@/lib/orden";
 import {
@@ -143,7 +144,7 @@ export default function CatalogoWhatsApp() {
     if (productos.length === 0) return [];
     const conStock = productos.filter((p) => (p.existencia ?? 0) > 0);
     const base = conStock.length > 0 ? conStock : productos;
-    return [...base].sort(porMasNuevos).slice(0, 10);
+    return [...base].sort(porMasNuevos).slice(0, 24);
   }, [productos]);
 
   const productosOfertas = useMemo(() => {
@@ -153,11 +154,11 @@ export default function CatalogoWhatsApp() {
         p.departamento === "COMBOS" ||
         /\b(combo|oferta|kit|promo)\b/i.test(p.nombre || "")
     );
-    return destacados.slice(0, 10);
+    return destacados.slice(0, 16);
   }, [productos]);
 
   const codigosNuevos = useMemo(
-    () => new Set(productosNuevos.slice(0, 8).map((p) => p.codigo)),
+    () => new Set(productosNuevos.slice(0, 24).map((p) => p.codigo)),
     [productosNuevos]
   );
 
@@ -177,29 +178,43 @@ export default function CatalogoWhatsApp() {
       return coincideDepto && coincideMarca && coincideImagen && coincideStock;
     });
 
-    // Si hay búsqueda, buscarProductos tolera tildes, palabras en distinto orden
-    // y siempre devuelve primero los productos con stock disponible.
+    // En TODA búsqueda y vista, los productos sin stock siempre van de último.
     if (q) {
       const encontrados = buscarProductos(filtradosPorFaceta, q);
       if (orden === "precio_asc") {
-        return [...encontrados].sort((a, b) => (a.precio || 0) - (b.precio || 0));
+        return ordenarConStockPrimero(
+          encontrados,
+          (a, b) => (a.precio || 0) - (b.precio || 0)
+        );
       }
       if (orden === "precio_desc") {
-        return [...encontrados].sort((a, b) => (b.precio || 0) - (a.precio || 0));
+        return ordenarConStockPrimero(
+          encontrados,
+          (a, b) => (b.precio || 0) - (a.precio || 0)
+        );
+      }
+      if (orden === "nuevos") {
+        return ordenarConStockPrimero(encontrados, porMasNuevos);
       }
       return encontrados;
     }
 
     if (orden === "nuevos") {
-      return [...filtradosPorFaceta].sort(porMasNuevos);
+      return ordenarConStockPrimero(filtradosPorFaceta, porMasNuevos);
     }
     if (orden === "precio_asc") {
-      return [...filtradosPorFaceta].sort((a, b) => (a.precio || 0) - (b.precio || 0));
+      return ordenarConStockPrimero(
+        filtradosPorFaceta,
+        (a, b) => (a.precio || 0) - (b.precio || 0)
+      );
     }
     if (orden === "precio_desc") {
-      return [...filtradosPorFaceta].sort((a, b) => (b.precio || 0) - (a.precio || 0));
+      return ordenarConStockPrimero(
+        filtradosPorFaceta,
+        (a, b) => (b.precio || 0) - (a.precio || 0)
+      );
     }
-    return filtradosPorFaceta;
+    return ordenarConStockPrimero(filtradosPorFaceta);
   }, [
     productos,
     departamento,
@@ -223,6 +238,25 @@ export default function CatalogoWhatsApp() {
     setSoloDisponibles(false);
     setSinImagen(false);
     setGuiaActiva(null);
+  };
+
+  const hayPreferenciasActivas =
+    filtrosActivos > 0 ||
+    Boolean(busqueda.trim()) ||
+    Boolean(guiaActiva) ||
+    orden !== "nuevos" ||
+    nivelCashea !== NIVEL_CASHEA_DEFECTO;
+
+  const restablecerPreferencias = () => {
+    limpiarFiltros();
+    setBusqueda("");
+    setVista("cuadricula");
+    setNivelCashea(NIVEL_CASHEA_DEFECTO);
+    try {
+      window.localStorage.removeItem(STORAGE_KEY_CASHEA);
+    } catch {
+      // Ignorar
+    }
   };
 
   const irACatalogo = () => {
@@ -414,6 +448,8 @@ export default function CatalogoWhatsApp() {
           limpiarFiltros();
           setBusqueda("");
         }}
+        onRestablecerPreferencias={restablecerPreferencias}
+        hayPreferenciasActivas={hayPreferenciasActivas}
       />
 
       {/* Portada: ofertas/recién llegados al entrar + banners promocionales */}
@@ -492,6 +528,17 @@ export default function CatalogoWhatsApp() {
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
+              {hayPreferenciasActivas && (
+                <button
+                  type="button"
+                  onClick={restablecerPreferencias}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-brand-magenta/30 bg-brand-magenta/8 px-3 py-1.5 text-xs font-bold text-brand-magentaDeep transition hover:bg-brand-magenta hover:text-white dark:border-brand-magenta/40 dark:bg-brand-magenta/15 dark:text-pink-300 dark:hover:bg-brand-magenta dark:hover:text-white"
+                >
+                  <RotateCcw size={13} />
+                  Restablecer preferencias
+                </button>
+              )}
+
               <div className="relative flex items-center">
                 <ArrowUpDown
                   size={14}
