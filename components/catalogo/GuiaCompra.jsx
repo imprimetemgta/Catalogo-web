@@ -53,13 +53,13 @@ const NECESIDADES = [
   {
     id: "repuestos",
     titulo: "Repuestos",
-    subtitulo: "Cilindros, fusores y chips",
+    subtitulo: "Partes y mantenimiento",
     icono: Wrench,
     acento:
       "border-brand-amber/30 hover:border-brand-amber bg-brand-yellow/10 dark:border-slate-700/90 dark:bg-slate-900/70 dark:hover:border-brand-yellow",
     iconoColor: "bg-brand-amber text-white",
     spotlight: "rgba(243, 232, 35, 0.16)",
-    termino: "cilindro",
+    departamento: "REPUESTOS IMPRESORAS",
   },
   {
     id: "nuevos",
