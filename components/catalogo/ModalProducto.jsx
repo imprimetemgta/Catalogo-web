@@ -307,40 +307,34 @@ export default function ModalProducto({
               </div>
             )}
 
-            {/* Descripción breve + indicador de delivery en móvil */}
-            <div className="rounded-2xl border border-slate-200/80 bg-slate-50/70 px-3 py-2.5 dark:border-slate-800 dark:bg-slate-900/70 sm:px-3.5 sm:py-3">
-              <div className="flex items-center justify-between gap-2">
-                <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide text-brand-navy dark:text-brand-cyan">
-                  <Sparkles size={13} className="text-brand-magenta" />
-                  Descripción
-                </span>
-                <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-brand-cyan md:hidden">
-                  <Truck size={12} />
-                  Delivery disponible
-                </span>
-                {descripcion && (
-                  <span className="hidden text-[10px] font-medium text-ink-faint dark:text-slate-400 md:inline">
-                    {descripcion.origen === "ia" ||
-                    descripcion.origen === "cache"
-                      ? "IA"
-                      : "Automática"}
+            {/* Descripción generada con IA (solo se muestra si la IA devolvió texto; nunca por defecto) */}
+            {(cargandoDesc || descripcion?.resumen) && (
+              <div className="rounded-2xl border border-slate-200/80 bg-slate-50/70 px-3 py-2.5 dark:border-slate-800 dark:bg-slate-900/70 sm:px-3.5 sm:py-3">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide text-brand-navy dark:text-brand-cyan">
+                    <Sparkles size={13} className="text-brand-magenta" />
+                    Descripción
                   </span>
+                  <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-brand-cyan md:hidden">
+                    <Truck size={12} />
+                    Delivery disponible
+                  </span>
+                </div>
+
+                {cargandoDesc && (
+                  <div className="mt-1.5 space-y-1.5">
+                    <div className="h-3 w-full animate-pulse rounded bg-slate-200 dark:bg-slate-800" />
+                    <div className="h-3 w-3/4 animate-pulse rounded bg-slate-200 dark:bg-slate-800" />
+                  </div>
+                )}
+
+                {!cargandoDesc && descripcion?.resumen && (
+                  <p className="mt-1 text-xs leading-relaxed text-ink dark:text-slate-200">
+                    {descripcion.resumen}
+                  </p>
                 )}
               </div>
-
-              {cargandoDesc && (
-                <div className="mt-1.5 space-y-1.5">
-                  <div className="h-3 w-full animate-pulse rounded bg-slate-200 dark:bg-slate-800" />
-                  <div className="h-3 w-3/4 animate-pulse rounded bg-slate-200 dark:bg-slate-800" />
-                </div>
-              )}
-
-              {!cargandoDesc && descripcion && (
-                <p className="mt-1 text-xs leading-relaxed text-ink dark:text-slate-200">
-                  {descripcion.resumen}
-                </p>
-              )}
-            </div>
+            )}
 
             {/* Acciones siempre en la misma fila para no ocupar doble altura */}
             <div className="flex items-center gap-2">
